@@ -1,0 +1,102 @@
+import request from 'supertest';
+import app from '../src/app.js';
+import { User } from '../src/models/user.model.js';
+import { signAuthToken } from '../src/services/token.service.js';
+
+async function createUser(overrides = {}) {
+  const user = await User.create({
+    name: overrides.name || 'Test User',
+    email: overrides.email,
+    role: overrides.role ?? null,
+    isSuperAdmin: overrides.isSuperAdmin ?? false,
+    roleSelected: overrides.roleSelected ?? Boolean(overrides.role),
+    onboardingComplete: overrides.onboardingComplete ?? Boolean(overrides.role),
+  });
+  const token = signAuthToken(user);
+  return { user, cookie: `lumoro_token=${token}` };
+}
+
+describe('Admin — delete user & admin role management', () => {
+  test('regular admin can delete a student account', async () => {
+    const { cookie } = await createUser({ email: 'admin1@example.com', role: 'admin', isSuperAdmin: true });
+    const { user: student } = await createUser({ email: 'student1@example.com', role: 'student' });
+
+    const res = await request(app).delete(`/api/v1/admin/users/${student._id}`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(await User.findById(student._id)).toBeNull();
+  });
+
+  test('admin cannot delete their own account', async () => {
+    const { user, cookie } = await createUser({ email: 'admin2@example.com', role: 'admin', isSuperAdmin: true });
+
+    const res = await request(app).delete(`/api/v1/admin/users/${user._id}`).set('Cookie', cookie);
+    expect(res.status).toBe(400);
+  });
+
+  test('the super admin account cannot be deleted', async () => {
+    const { cookie } = await createUser({ email: 'admin3@example.com', role: 'admin', isSuperAdmin: true });
+    const { user: superAdmin } = await createUser({ email: 'super1@example.com', role: 'admin', isSuperAdmin: true });
+
+    const res = await request(app).delete(`/api/v1/admin/users/${superAdmin._id}`).set('Cookie', cookie);
+    expect(res.status).toBe(403);
+  });
+
+  test('a non-super admin cannot delete another admin account', async () => {
+    const { cookie } = await createUser({ email: 'admin4@example.com', role: 'admin', isSuperAdmin: false });
+    const { user: otherAdmin } = await createUser({ email: 'admin5@example.com', role: 'admin', isSuperAdmin: false });
+
+    const res = await request(app).delete(`/api/v1/admin/users/${otherAdmin._id}`).set('Cookie', cookie);
+    expect(res.status).toBe(403);
+    expect(await User.findById(otherAdmin._id)).not.toBeNull();
+  });
+
+  test('the super admin can delete another admin account', async () => {
+    const { cookie } = await createUser({ email: 'super2@example.com', role: 'admin', isSuperAdmin: true });
+    const { user: otherAdmin } = await createUser({ email: 'admin6@example.com', role: 'admin', isSuperAdmin: false });
+
+    const res = await request(app).delete(`/api/v1/admin/users/${otherAdmin._id}`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(await User.findById(otherAdmin._id)).toBeNull();
+  });
+
+  test('only the super admin can promote a user to admin', async () => {
+    const { cookie } = await createUser({ email: 'admin7@example.com', role: 'admin', isSuperAdmin: false });
+    const { user: student } = await createUser({ email: 'student2@example.com', role: 'student' });
+
+    const res = await request(app)
+      .patch(`/api/v1/admin/users/${student._id}/admin-role`)
+      .set('Cookie', cookie)
+      .send({ makeAdmin: true });
+    expect(res.status).toBe(403);
+  });
+
+  test('the super admin can promote a user to admin and later demote them back', async () => {
+    const { cookie } = await createUser({ email: 'super3@example.com', role: 'admin', isSuperAdmin: true });
+    const { user: student } = await createUser({ email: 'student3@example.com', role: 'student' });
+
+    const promote = await request(app)
+      .patch(`/api/v1/admin/users/${student._id}/admin-role`)
+      .set('Cookie', cookie)
+      .send({ makeAdmin: true });
+    expect(promote.status).toBe(200);
+    expect(promote.body.data.user.role).toBe('admin');
+
+    const demote = await request(app)
+      .patch(`/api/v1/admin/users/${student._id}/admin-role`)
+      .set('Cookie', cookie)
+      .send({ makeAdmin: false });
+    expect(demote.status).toBe(200);
+    expect(demote.body.data.user.role).toBe('student');
+  });
+
+  test("the super admin's own role cannot be changed", async () => {
+    const { cookie } = await createUser({ email: 'super4@example.com', role: 'admin', isSuperAdmin: true });
+    const { user: otherSuperAdmin } = await createUser({ email: 'super5@example.com', role: 'admin', isSuperAdmin: true });
+
+    const res = await request(app)
+      .patch(`/api/v1/admin/users/${otherSuperAdmin._id}/admin-role`)
+      .set('Cookie', cookie)
+      .send({ makeAdmin: false });
+    expect(res.status).toBe(403);
+  });
+});
