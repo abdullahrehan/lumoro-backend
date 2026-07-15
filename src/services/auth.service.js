@@ -11,7 +11,7 @@ const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000; // 1 minute
 
-async function issueVerificationToken(user) {
+async function issueVerificationToken(user, { waitForEmail = true } = {}) {
   const rawToken = generateRawToken();
   user.emailVerificationTokenHash = hashToken(rawToken);
   user.emailVerificationExpires = new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS);
@@ -19,7 +19,12 @@ async function issueVerificationToken(user) {
   await user.save();
 
   const verificationUrl = `${env.clientBaseUrl}/auth/verify-email/${rawToken}`;
-  await sendVerificationEmail(user.email, { name: user.name, verificationUrl });
+  const sendPromise = sendVerificationEmail(user.email, { name: user.name, verificationUrl });
+  if (waitForEmail) {
+    await sendPromise;
+  } else {
+    sendPromise.catch((err) => console.error('[auth] verification email failed:', err));
+  }
 }
 
 export async function registerUser({ name, email, password }) {
@@ -28,7 +33,7 @@ export async function registerUser({ name, email, password }) {
 
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await User.create({ name, email, passwordHash });
-  await issueVerificationToken(user);
+  await issueVerificationToken(user, { waitForEmail: false });
   return user;
 }
 

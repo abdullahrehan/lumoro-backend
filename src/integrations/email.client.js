@@ -12,8 +12,24 @@ const transporter =
     ? nodemailer.createTransport({
         service: 'gmail',
         auth: { user: env.gmail.user, pass: env.gmail.appPassword },
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
       })
     : null;
+
+function writeDevEmail({ to, subject, html }) {
+  // cid: references only resolve inside a real mail client, so swap in a data URI for local preview.
+  const logoDataUri = `data:image/png;base64,${fs.readFileSync(logoPath, 'base64')}`;
+  const previewHtml = html.replace(/cid:lumoro-logo/g, logoDataUri);
+  fs.mkdirSync(devEmailDir, { recursive: true });
+  const filename = `${Date.now()}-${to.replace(/[^a-z0-9@.]/gi, '_')}.html`;
+  const filePath = path.join(devEmailDir, filename);
+  fs.writeFileSync(filePath, previewHtml, 'utf8');
+  console.log('[email:dev] Email not actually sent.');
+  console.log(`[email:dev] to=${to} subject="${subject}" saved to ${filePath}`);
+  return { delivered: false, provider: 'dev-fallback', savedTo: filePath };
+}
 
 export async function sendEmail({ to, subject, html }) {
   if (transporter) {
@@ -30,19 +46,12 @@ export async function sendEmail({ to, subject, html }) {
       return { delivered: true, provider: 'gmail' };
     } catch (error) {
       console.error('[email] Gmail failed to send:', error);
+      if (env.nodeEnv !== 'production') {
+        return writeDevEmail({ to, subject, html });
+      }
       throw new Error(`Failed to send email: ${error.message || 'unknown error'}`);
     }
   }
 
-  // Dev fallback: no Gmail credentials configured. Log + write to disk instead of a real send.
-  // cid: references only resolve inside a real mail client, so swap in a data URI for local preview.
-  const logoDataUri = `data:image/png;base64,${fs.readFileSync(logoPath, 'base64')}`;
-  const previewHtml = html.replace(/cid:lumoro-logo/g, logoDataUri);
-  fs.mkdirSync(devEmailDir, { recursive: true });
-  const filename = `${Date.now()}-${to.replace(/[^a-z0-9@.]/gi, '_')}.html`;
-  const filePath = path.join(devEmailDir, filename);
-  fs.writeFileSync(filePath, previewHtml, 'utf8');
-  console.log(`[email:dev] Gmail credentials not set — email not actually sent.`);
-  console.log(`[email:dev] to=${to} subject="${subject}" saved to ${filePath}`);
-  return { delivered: false, provider: 'dev-fallback', savedTo: filePath };
+  return writeDevEmail({ to, subject, html });
 }
