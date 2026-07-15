@@ -8,16 +8,26 @@ export async function createSubscription(studentId, teacherId) {
   if (!teacherProfile) throw AppError.notFound('Teacher not found');
 
   const existing = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
-  if (existing) throw AppError.conflict('You already have an active subscription with this teacher');
+  if (existing) return existing;
 
   // Dummy payment: no real charge is made. See plan.md "Out of Scope for MVP".
-  const subscription = await Subscription.create({
-    teacher: teacherId,
-    student: studentId,
-    monthlyPrice: teacherProfile.gig.monthlyPrice,
-    lecturesPerMonth: teacherProfile.gig.lecturesPerMonth,
-    status: 'active',
-  });
+  let subscription;
+  try {
+    subscription = await Subscription.create({
+      teacher: teacherId,
+      student: studentId,
+      monthlyPrice: teacherProfile.gig.monthlyPrice,
+      lecturesPerMonth: teacherProfile.gig.lecturesPerMonth,
+      status: 'active',
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      const duplicate = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
+      if (duplicate) return duplicate;
+      throw AppError.conflict('A stale subscription index is blocking this subscription. Please restart the API so indexes can be repaired.');
+    }
+    throw err;
+  }
 
   await createNotification({
     user: teacherId,

@@ -7,6 +7,14 @@ import { createNotification } from './notification.service.js';
 import { sendSessionBookedEmail } from './email.service.js';
 import { env } from '../config/env.js';
 
+function sendSessionEmailBestEffort(sendEmail, context) {
+  try {
+    Promise.resolve(sendEmail()).catch((err) => console.error(`[session] ${context} email failed:`, err));
+  } catch (err) {
+    console.error(`[session] ${context} email failed:`, err);
+  }
+}
+
 export async function requestFreeTrial(studentId, { teacherId, message }) {
   const teacherProfile = await TeacherProfile.findOne({ user: teacherId, 'verification.stage': 'complete' });
   if (!teacherProfile) throw AppError.notFound('Teacher not found');
@@ -74,21 +82,30 @@ export async function respondToFreeTrial(teacherId, sessionId, { accept, schedul
       message: `You confirmed a free trial with ${student.name}.`,
       link: '/dashboard/lessons',
     }),
-    sendSessionBookedEmail(student.email, {
-      name: student.name,
-      otherPartyName: teacher.name,
-      scheduledAt: session.scheduledAt,
-      meetLink: session.meetLink,
-      dashboardUrl: `${env.clientBaseUrl}/dashboard/lessons`,
-    }),
-    sendSessionBookedEmail(teacher.email, {
-      name: teacher.name,
-      otherPartyName: student.name,
-      scheduledAt: session.scheduledAt,
-      meetLink: session.meetLink,
-      dashboardUrl: `${env.clientBaseUrl}/dashboard/lessons`,
-    }),
   ]);
+
+  sendSessionEmailBestEffort(
+    () =>
+      sendSessionBookedEmail(student.email, {
+        name: student.name,
+        otherPartyName: teacher.name,
+        scheduledAt: session.scheduledAt,
+        meetLink: session.meetLink,
+        dashboardUrl: `${env.clientBaseUrl}/dashboard/lessons`,
+      }),
+    'student booking confirmation'
+  );
+  sendSessionEmailBestEffort(
+    () =>
+      sendSessionBookedEmail(teacher.email, {
+        name: teacher.name,
+        otherPartyName: student.name,
+        scheduledAt: session.scheduledAt,
+        meetLink: session.meetLink,
+        dashboardUrl: `${env.clientBaseUrl}/dashboard/lessons`,
+      }),
+    'teacher booking confirmation'
+  );
 
   return session;
 }

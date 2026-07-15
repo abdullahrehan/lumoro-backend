@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { env } from './env.js';
+import { repairSubscriptionIndexes } from '../models/subscription.model.js';
 
 mongoose.set('strictQuery', true);
 
@@ -9,6 +10,7 @@ export async function connectDatabase() {
   });
 
   await mongoose.connect(env.mongodbUri);
+  await repairSubscriptionIndexes();
   console.log(`[mongo] connected -> ${mongoose.connection.name}`);
   return mongoose.connection;
 }
