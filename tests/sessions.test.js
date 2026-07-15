@@ -121,4 +121,45 @@ describe('Free trial session flow', () => {
     expect(duplicateClick.status).toBe(201);
     expect(await Subscription.countDocuments({ teacher: teacherUser._id, student: studentUser._id, status: 'active' })).toBe(1);
   });
+
+  test('subscription request repairs a stale unique student index and retries', async () => {
+    const studentAgent = request.agent(app);
+    const firstTeacherAgent = request.agent(app);
+    const secondTeacherAgent = request.agent(app);
+
+    await registerAndLogin(studentAgent, { name: 'Parent Five', email: 'parent5@example.com', role: 'student' });
+    await registerAndLogin(firstTeacherAgent, { name: 'Teacher Five A', email: 'teacher5a@example.com', role: 'teacher' });
+    await registerAndLogin(secondTeacherAgent, { name: 'Teacher Five B', email: 'teacher5b@example.com', role: 'teacher' });
+
+    const studentUser = await User.findOne({ email: 'parent5@example.com' });
+    const firstTeacher = await User.findOne({ email: 'teacher5a@example.com' });
+    const secondTeacher = await User.findOne({ email: 'teacher5b@example.com' });
+
+    await TeacherProfile.updateMany(
+      { user: { $in: [firstTeacher._id, secondTeacher._id] } },
+      {
+        'verification.stage': 'complete',
+        'gig.monthlyPrice': 80,
+        'gig.lecturesPerMonth': 4,
+      }
+    );
+
+    await Subscription.create({
+      teacher: firstTeacher._id,
+      student: studentUser._id,
+      monthlyPrice: 80,
+      lecturesPerMonth: 4,
+      status: 'active',
+    });
+    await Subscription.collection.createIndex({ student: 1 }, { unique: true, name: 'student_1' });
+
+    const res = await studentAgent.post('/api/v1/subscriptions').send({ teacherId: secondTeacher._id.toString() });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.subscription.teacher.toString()).toBe(secondTeacher._id.toString());
+    expect(await Subscription.countDocuments({ student: studentUser._id, status: 'active' })).toBe(2);
+
+    const indexes = await Subscription.collection.indexes();
+    expect(indexes.some((index) => index.name === 'student_1' && index.unique)).toBe(false);
+  });
 });

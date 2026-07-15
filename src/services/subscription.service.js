@@ -1,4 +1,4 @@
-import { Subscription } from '../models/subscription.model.js';
+import { Subscription, repairSubscriptionIndexes } from '../models/subscription.model.js';
 import { TeacherProfile } from '../models/teacher-profile.model.js';
 import { AppError } from '../errors/app-error.js';
 import { createNotification } from './notification.service.js';
@@ -10,23 +10,40 @@ export async function createSubscription(studentId, teacherId) {
   const existing = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
   if (existing) return existing;
 
-  // Dummy payment: no real charge is made. See plan.md "Out of Scope for MVP".
+  const payload = {
+    teacher: teacherId,
+    student: studentId,
+    monthlyPrice: teacherProfile.gig.monthlyPrice,
+    lecturesPerMonth: teacherProfile.gig.lecturesPerMonth,
+    status: 'active',
+  };
+
+  async function createActiveSubscription() {
+    return Subscription.create(payload);
+  }
+
   let subscription;
   try {
-    subscription = await Subscription.create({
-      teacher: teacherId,
-      student: studentId,
-      monthlyPrice: teacherProfile.gig.monthlyPrice,
-      lecturesPerMonth: teacherProfile.gig.lecturesPerMonth,
-      status: 'active',
-    });
+    // Dummy payment: no real charge is made. See plan.md "Out of Scope for MVP".
+    subscription = await createActiveSubscription();
   } catch (err) {
-    if (err?.code === 11000) {
-      const duplicate = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
-      if (duplicate) return duplicate;
-      throw AppError.conflict('A stale subscription index is blocking this subscription. Please restart the API so indexes can be repaired.');
+    if (err?.code !== 11000) throw err;
+
+    const duplicate = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
+    if (duplicate) return duplicate;
+
+    await repairSubscriptionIndexes();
+
+    try {
+      subscription = await createActiveSubscription();
+    } catch (retryErr) {
+      if (retryErr?.code === 11000) {
+        const retryDuplicate = await Subscription.findOne({ teacher: teacherId, student: studentId, status: 'active' });
+        if (retryDuplicate) return retryDuplicate;
+        throw AppError.conflict('A subscription database index is still blocking this subscription. Please contact support.');
+      }
+      throw retryErr;
     }
-    throw err;
   }
 
   await createNotification({
