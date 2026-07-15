@@ -15,13 +15,23 @@ if (env.cloudinary.enabled) {
 
 const devUploadsDir = path.resolve(process.cwd(), 'uploads');
 
-function uploadToCloudinary(buffer, folder) {
+function cloudinaryResourceType(mimetype) {
+  if (mimetype.startsWith('image/')) return 'image';
+  if (mimetype.startsWith('video/')) return 'video';
+  return 'raw';
+}
+
+function uploadToCloudinary(file, folder) {
+  const resourceType = cloudinaryResourceType(file.mimetype);
+  const ext = path.extname(file.originalname);
+  const publicId = resourceType === 'raw' && ext ? `${nanoid(12)}${ext}` : nanoid(12);
+
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
-      { folder: `${env.cloudinary.folder}/${folder}`, public_id: nanoid(12), resource_type: 'auto' },
+      { folder: `${env.cloudinary.folder}/${folder}`, public_id: publicId, resource_type: resourceType },
       (error, result) => (error ? reject(error) : resolve(result))
     );
-    uploadStream.end(buffer);
+    uploadStream.end(file.buffer);
   });
 }
 
@@ -32,7 +42,7 @@ function uploadToCloudinary(buffer, folder) {
  */
 export async function uploadFile(file, folder) {
   if (env.cloudinary.enabled) {
-    const result = await uploadToCloudinary(file.buffer, folder);
+    const result = await uploadToCloudinary(file, folder);
     return { url: result.secure_url, provider: 'cloudinary', publicId: result.public_id };
   }
 
