@@ -3,11 +3,20 @@ import { StudentProfile } from '../models/student-profile.model.js';
 import { User } from '../models/user.model.js';
 import { AppError } from '../errors/app-error.js';
 import { createNotification } from './notification.service.js';
-import { sendOnboardingApprovedEmail, sendOnboardingRejectedEmail } from './email.service.js';
+import {
+  sendOnboardingApprovedEmail,
+  sendOnboardingInterviewCompleteEmail,
+  sendOnboardingInterviewScheduledEmail,
+  sendOnboardingRejectedEmail,
+} from './email.service.js';
 import { env } from '../config/env.js';
 
-function sendOnboardingEmailBestEffort(promise, context) {
-  promise.catch((err) => console.error(`[onboarding] ${context} email failed:`, err));
+function sendOnboardingEmailBestEffort(sendEmail, context) {
+  try {
+    Promise.resolve(sendEmail()).catch((err) => console.error(`[onboarding] ${context} email failed:`, err));
+  } catch (err) {
+    console.error(`[onboarding] ${context} email failed:`, err);
+  }
 }
 
 async function getTeacherProfileOrThrow(userId) {
@@ -21,6 +30,8 @@ function assertStage(profile, expected) {
     throw AppError.conflict(`This step is not available at the current onboarding stage (${profile.verification.stage})`);
   }
 }
+
+const INTRO_VIDEO_EDITABLE_STAGES = new Set(['intro_video', 'gig_setup', 'payout_details', 'terms_agreement', 'complete']);
 
 export async function getTeacherOnboardingStatus(userId) {
   return getTeacherProfileOrThrow(userId);
@@ -40,9 +51,11 @@ export async function submitTeacherDocuments(userId, data) {
 
 export async function submitTeacherIntroVideo(userId, { introVideoUrl }) {
   const profile = await getTeacherProfileOrThrow(userId);
-  assertStage(profile, 'intro_video');
+  if (!INTRO_VIDEO_EDITABLE_STAGES.has(profile.verification.stage)) {
+    throw AppError.conflict(`This step is not available at the current onboarding stage (${profile.verification.stage})`);
+  }
   profile.introVideoUrl = introVideoUrl;
-  profile.verification.stage = 'gig_setup';
+  if (profile.verification.stage === 'intro_video') profile.verification.stage = 'gig_setup';
   await profile.save();
   return profile;
 }
@@ -81,7 +94,7 @@ export async function agreeToTerms(userId) {
     link: '/dashboard',
   });
   sendOnboardingEmailBestEffort(
-    sendOnboardingApprovedEmail(user.email, { name: user.name, dashboardUrl: `${env.clientBaseUrl}/dashboard` }),
+    () => sendOnboardingApprovedEmail(user.email, { name: user.name, dashboardUrl: `${env.clientBaseUrl}/dashboard` }),
     'approval'
   );
   return profile;
@@ -113,6 +126,19 @@ export async function scheduleInterview(teacherProfileId, { scheduledAt, meeting
     message: `Your onboarding interview has been scheduled for ${new Date(scheduledAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}.`,
     link: '/onboarding/teacher',
   });
+  const user = await User.findById(profile.user);
+  if (user) {
+    sendOnboardingEmailBestEffort(
+      () =>
+        sendOnboardingInterviewScheduledEmail(user.email, {
+          name: user.name,
+          scheduledAt,
+          meetingUrl,
+          onboardingUrl: `${env.clientBaseUrl}/onboarding/teacher`,
+        }),
+      'interview schedule'
+    );
+  }
   return profile;
 }
 
@@ -130,6 +156,17 @@ export async function completeInterview(teacherProfileId) {
     message: 'Great! Next, record and upload your intro video.',
     link: '/onboarding/teacher',
   });
+  const user = await User.findById(profile.user);
+  if (user) {
+    sendOnboardingEmailBestEffort(
+      () =>
+        sendOnboardingInterviewCompleteEmail(user.email, {
+          name: user.name,
+          onboardingUrl: `${env.clientBaseUrl}/onboarding/teacher`,
+        }),
+      'interview complete'
+    );
+  }
   return profile;
 }
 
@@ -147,7 +184,7 @@ export async function rejectTeacher(teacherProfileId, reason) {
     title: 'Application update',
     message: 'We are sorry, we cannot proceed with your application at this time.',
   });
-  sendOnboardingEmailBestEffort(sendOnboardingRejectedEmail(user.email, { name: user.name }), 'rejection');
+  sendOnboardingEmailBestEffort(() => sendOnboardingRejectedEmail(user.email, { name: user.name }), 'rejection');
   return profile;
 }
 

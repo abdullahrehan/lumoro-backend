@@ -1,8 +1,12 @@
 import request from 'supertest';
 import app from '../src/app.js';
+import { User } from '../src/models/user.model.js';
+import { TeacherProfile } from '../src/models/teacher-profile.model.js';
 
 async function registerTeacher(agent) {
   await agent.post('/api/v1/auth/register').send({ name: 'New Teacher', email: 'newteacher@example.com', password: 'Password123' });
+  await User.updateOne({ email: 'newteacher@example.com' }, { isEmailVerified: true });
+  await agent.post('/api/v1/auth/login').send({ email: 'newteacher@example.com', password: 'Password123' });
   await agent.post('/api/v1/auth/select-role').send({ role: 'teacher' });
 }
 
@@ -53,5 +57,26 @@ describe('Teacher onboarding documents', () => {
       .post('/api/v1/onboarding/teacher/upload/cv')
       .attach('file', Buffer.from('%PDF-1.4'), { filename: 'cv.pdf', contentType: 'application/pdf' });
     expect(res.status).toBe(409);
+  });
+
+  test('allows a completed teacher to update their intro video', async () => {
+    const agent = request.agent(app);
+    await registerTeacher(agent);
+    const user = await User.findOne({ email: 'newteacher@example.com' });
+    await TeacherProfile.findOneAndUpdate(
+      { user: user._id },
+      {
+        introVideoUrl: 'https://www.youtube.com/watch?v=oldVideoId',
+        verification: { stage: 'complete', documentsSubmitted: true },
+      }
+    );
+
+    const res = await agent
+      .put('/api/v1/onboarding/teacher/intro-video')
+      .send({ introVideoUrl: 'https://www.youtube.com/watch?v=newVideoId' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.profile.verification.stage).toBe('complete');
+    expect(res.body.data.profile.introVideoUrl).toBe('https://www.youtube.com/watch?v=newVideoId');
   });
 });

@@ -104,6 +104,62 @@ describe('Admin — delete user & admin role management', () => {
 });
 
 describe('Admin onboarding decisions', () => {
+  test('admin can schedule a teacher interview with a meeting link', async () => {
+    const { cookie } = await createUser({ email: 'admin-interview@example.com', role: 'admin' });
+    const { user: teacher } = await createUser({
+      email: 'teacher-interview@example.com',
+      role: 'teacher',
+      onboardingComplete: false,
+    });
+    const profile = await TeacherProfile.create({
+      user: teacher._id,
+      verification: { stage: 'documents', documentsSubmitted: true },
+    });
+    const scheduledAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const meetingUrl = 'https://meet.google.com/abc-defg-hij';
+
+    const res = await request(app)
+      .post(`/api/v1/admin/onboarding/${profile._id}/interview`)
+      .set('Cookie', cookie)
+      .send({ scheduledAt, meetingUrl });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.profile.verification.stage).toBe('interview');
+    expect(res.body.data.profile.verification.interview.meetingUrl).toBe(meetingUrl);
+
+    const updated = await TeacherProfile.findById(profile._id);
+    expect(updated.verification.interview.meetingUrl).toBe(meetingUrl);
+  });
+
+  test('admin can mark a teacher interview complete', async () => {
+    const { cookie } = await createUser({ email: 'admin-interview-complete@example.com', role: 'admin' });
+    const { user: teacher } = await createUser({
+      email: 'teacher-interview-complete@example.com',
+      role: 'teacher',
+      onboardingComplete: false,
+    });
+    const profile = await TeacherProfile.create({
+      user: teacher._id,
+      verification: {
+        stage: 'interview',
+        interview: {
+          scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          meetingUrl: 'https://meet.google.com/abc-defg-hij',
+        },
+      },
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/admin/onboarding/${profile._id}/interview/complete`)
+      .set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.profile.verification.stage).toBe('intro_video');
+
+    const updated = await TeacherProfile.findById(profile._id);
+    expect(updated.verification.stage).toBe('intro_video');
+  });
+
   test('admin can reject a teacher application', async () => {
     const { cookie } = await createUser({ email: 'admin-onboarding@example.com', role: 'admin' });
     const { user: teacher } = await createUser({
