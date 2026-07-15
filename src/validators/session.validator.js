@@ -17,4 +17,5 @@ export const setMeetLinkSchema = z.object({
 export const bookPaidSessionSchema = z.object({
   subscriptionId: z.string().min(1),
   scheduledAt: z.string().min(1),
+  meetLink: z.string().url(),
 });

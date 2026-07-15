@@ -110,7 +110,7 @@ export async function respondToFreeTrial(teacherId, sessionId, { accept, schedul
   return session;
 }
 
-export async function bookPaidSession(studentId, { subscriptionId, scheduledAt }) {
+export async function bookPaidSession(studentId, { subscriptionId, scheduledAt, meetLink }) {
   const subscription = await Subscription.findOne({ _id: subscriptionId, student: studentId, status: 'active' });
   if (!subscription) throw AppError.notFound('Active subscription not found');
 
@@ -121,6 +121,7 @@ export async function bookPaidSession(studentId, { subscriptionId, scheduledAt }
     type: 'paid',
     status: 'scheduled',
     scheduledAt: new Date(scheduledAt),
+    meetLink,
   });
 
   const [teacher, student] = await Promise.all([

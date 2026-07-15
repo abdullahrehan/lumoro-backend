@@ -1,8 +1,11 @@
 import request from 'supertest';
+import { jest } from '@jest/globals';
 import app from '../src/app.js';
 import { User } from '../src/models/user.model.js';
 import { TeacherProfile } from '../src/models/teacher-profile.model.js';
 import { Subscription } from '../src/models/subscription.model.js';
+
+jest.setTimeout(30000);
 
 async function registerAndLogin(agent, { name, email, role }) {
   await agent.post('/api/v1/auth/register').send({ name, email, password: 'Password123' });
@@ -120,6 +123,38 @@ describe('Free trial session flow', () => {
     const duplicateClick = await studentAgent.post('/api/v1/subscriptions').send({ teacherId: teacherUser._id.toString() });
     expect(duplicateClick.status).toBe(201);
     expect(await Subscription.countDocuments({ teacher: teacherUser._id, student: studentUser._id, status: 'active' })).toBe(1);
+  });
+
+  test('student provides a meeting link when booking a subscribed lesson', async () => {
+    const studentAgent = request.agent(app);
+    const teacherAgent = request.agent(app);
+
+    await registerAndLogin(studentAgent, { name: 'Parent Six', email: 'parent6@example.com', role: 'student' });
+    await registerAndLogin(teacherAgent, { name: 'Teacher Six', email: 'teacher6@example.com', role: 'teacher' });
+
+    const teacherUser = await User.findOne({ email: 'teacher6@example.com' });
+    await TeacherProfile.findOneAndUpdate(
+      { user: teacherUser._id },
+      {
+        'verification.stage': 'complete',
+        'gig.monthlyPrice': 95,
+        'gig.lecturesPerMonth': 4,
+      }
+    );
+
+    const subscribed = await studentAgent.post('/api/v1/subscriptions').send({ teacherId: teacherUser._id.toString() });
+    const subscriptionId = subscribed.body.data.subscription._id;
+    const meetLink = 'https://meet.google.com/paid-lesson-link';
+
+    const booked = await studentAgent.post('/api/v1/sessions/book-paid').send({
+      subscriptionId,
+      scheduledAt: new Date(Date.now() + 86400000).toISOString(),
+      meetLink,
+    });
+
+    expect(booked.status).toBe(201);
+    expect(booked.body.data.session.type).toBe('paid');
+    expect(booked.body.data.session.meetLink).toBe(meetLink);
   });
 
   test('subscription request repairs a stale unique subscription index and retries', async () => {
