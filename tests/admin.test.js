@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../src/app.js';
 import { User } from '../src/models/user.model.js';
+import { TeacherProfile } from '../src/models/teacher-profile.model.js';
 import { signAuthToken } from '../src/services/token.service.js';
 
 async function createUser(overrides = {}) {
@@ -98,5 +99,31 @@ describe('Admin — delete user & admin role management', () => {
       .set('Cookie', cookie)
       .send({ makeAdmin: false });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('Admin onboarding decisions', () => {
+  test('admin can reject a teacher application', async () => {
+    const { cookie } = await createUser({ email: 'admin-onboarding@example.com', role: 'admin' });
+    const { user: teacher } = await createUser({
+      email: 'teacher-reject@example.com',
+      role: 'teacher',
+      onboardingComplete: false,
+    });
+    const profile = await TeacherProfile.create({
+      user: teacher._id,
+      verification: { stage: 'documents', documentsSubmitted: true },
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/admin/onboarding/${profile._id}/reject`)
+      .set('Cookie', cookie)
+      .send({ reason: 'Documents could not be verified' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.profile.verification.stage).toBe('rejected');
+
+    const updated = await TeacherProfile.findById(profile._id);
+    expect(updated.verification.rejectedReason).toBe('Documents could not be verified');
   });
 });

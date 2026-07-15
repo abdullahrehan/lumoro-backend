@@ -6,6 +6,10 @@ import { createNotification } from './notification.service.js';
 import { sendOnboardingApprovedEmail, sendOnboardingRejectedEmail } from './email.service.js';
 import { env } from '../config/env.js';
 
+function sendOnboardingEmailBestEffort(promise, context) {
+  promise.catch((err) => console.error(`[onboarding] ${context} email failed:`, err));
+}
+
 async function getTeacherProfileOrThrow(userId) {
   const profile = await TeacherProfile.findOne({ user: userId });
   if (!profile) throw AppError.notFound('Teacher profile not found');
@@ -76,7 +80,10 @@ export async function agreeToTerms(userId) {
     message: 'Your onboarding is complete. Welcome to your Lumoro dashboard.',
     link: '/dashboard',
   });
-  await sendOnboardingApprovedEmail(user.email, { name: user.name, dashboardUrl: `${env.clientBaseUrl}/dashboard` });
+  sendOnboardingEmailBestEffort(
+    sendOnboardingApprovedEmail(user.email, { name: user.name, dashboardUrl: `${env.clientBaseUrl}/dashboard` }),
+    'approval'
+  );
   return profile;
 }
 
@@ -140,7 +147,7 @@ export async function rejectTeacher(teacherProfileId, reason) {
     title: 'Application update',
     message: 'We are sorry, we cannot proceed with your application at this time.',
   });
-  await sendOnboardingRejectedEmail(user.email, { name: user.name });
+  sendOnboardingEmailBestEffort(sendOnboardingRejectedEmail(user.email, { name: user.name }), 'rejection');
   return profile;
 }
 
