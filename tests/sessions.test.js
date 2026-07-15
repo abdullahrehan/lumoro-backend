@@ -122,7 +122,7 @@ describe('Free trial session flow', () => {
     expect(await Subscription.countDocuments({ teacher: teacherUser._id, student: studentUser._id, status: 'active' })).toBe(1);
   });
 
-  test('subscription request repairs a stale unique student index and retries', async () => {
+  test('subscription request repairs a stale unique subscription index and retries', async () => {
     const studentAgent = request.agent(app);
     const firstTeacherAgent = request.agent(app);
     const secondTeacherAgent = request.agent(app);
@@ -151,7 +151,7 @@ describe('Free trial session flow', () => {
       lecturesPerMonth: 4,
       status: 'active',
     });
-    await Subscription.collection.createIndex({ student: 1 }, { unique: true, name: 'student_1' });
+    await Subscription.collection.createIndex({ student: 1, status: 1 }, { unique: true, name: 'student_1_status_1' });
 
     const res = await studentAgent.post('/api/v1/subscriptions').send({ teacherId: secondTeacher._id.toString() });
 
@@ -160,6 +160,6 @@ describe('Free trial session flow', () => {
     expect(await Subscription.countDocuments({ student: studentUser._id, status: 'active' })).toBe(2);
 
     const indexes = await Subscription.collection.indexes();
-    expect(indexes.some((index) => index.name === 'student_1' && index.unique)).toBe(false);
+    expect(indexes.some((index) => index.name === 'student_1_status_1' && index.unique)).toBe(false);
   });
 });

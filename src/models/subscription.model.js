@@ -22,14 +22,11 @@ export const Subscription = mongoose.model('Subscription', subscriptionSchema);
 export async function repairSubscriptionIndexes() {
   try {
     const indexes = await Subscription.collection.indexes();
-    const staleUniqueIndexes = indexes.filter((index) => {
-      const keys = Object.keys(index.key || {});
-      return index.unique && keys.length === 1 && (keys[0] === 'student' || keys[0] === 'teacher');
-    });
+    const staleUniqueIndexes = indexes.filter((index) => index.unique && index.name !== '_id_');
 
     for (const index of staleUniqueIndexes) {
       await Subscription.collection.dropIndex(index.name);
-      console.log(`[mongo] dropped stale subscription index ${index.name}`);
+      console.log(`[mongo] dropped stale subscription unique index ${index.name}`);
     }
 
     await Subscription.createIndexes();
@@ -39,5 +36,6 @@ export async function repairSubscriptionIndexes() {
       return;
     }
     console.error('[mongo] subscription index repair failed:', err.message);
+    throw err;
   }
 }
