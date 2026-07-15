@@ -95,6 +95,15 @@ export async function startHelpCenterConversation(userId) {
   return conversation;
 }
 
+export async function startAdminHelpCenterConversation(adminId, targetUserId) {
+  if (adminId === targetUserId) throw AppError.badRequest('You cannot open a help center conversation with yourself');
+
+  const targetUser = await User.findById(targetUserId);
+  if (!targetUser) throw AppError.notFound('User not found');
+
+  return startHelpCenterConversation(targetUserId);
+}
+
 export async function startTeacherOnboardingConversation(userId) {
   let conversation = await Conversation.findOne({ kind: 'onboarding', participants: userId });
   if (!conversation) {

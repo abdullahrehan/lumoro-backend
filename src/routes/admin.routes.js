@@ -21,6 +21,7 @@ import {
   completeInterviewHandler,
   rejectTeacherHandler,
   onboardingConversationHandler,
+  userConversationHandler,
   helpCenterConversationsHandler,
   listAnnouncementsHandler,
   createAnnouncementHandler,
@@ -34,6 +35,7 @@ router.use(requireAuth, requireRole('admin'));
 router.get('/stats', dashboardStatsHandler);
 router.get('/users', validateQuery(listUsersSchema), listUsersHandler);
 router.get('/users/:id', getUserHandler);
+router.post('/users/:id/conversation', userConversationHandler);
 router.patch('/users/:id/hold', validateBody(holdUserSchema), holdUserHandler);
 router.delete('/users/:id', deleteUserHandler);
 router.patch('/users/:id/admin-role', requireSuperAdmin, validateBody(setAdminRoleSchema), setAdminRoleHandler);

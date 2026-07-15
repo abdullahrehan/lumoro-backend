@@ -16,7 +16,11 @@ import {
   completeInterview,
   rejectTeacher,
 } from '../services/onboarding.service.js';
-import { listHelpCenterConversationsForAdmin, startOnboardingConversation } from '../services/chat.service.js';
+import {
+  listHelpCenterConversationsForAdmin,
+  startAdminHelpCenterConversation,
+  startOnboardingConversation,
+} from '../services/chat.service.js';
 import {
   listAnnouncements,
   createWebsiteAnnouncement,
@@ -105,6 +109,11 @@ export const onboardingConversationHandler = asyncHandler(async (req, res) => {
   if (!profile) throw AppError.notFound('Teacher profile not found');
 
   const conversation = await startOnboardingConversation(req.user.id, profile.user);
+  ok(res, { conversationId: conversation._id });
+});
+
+export const userConversationHandler = asyncHandler(async (req, res) => {
+  const conversation = await startAdminHelpCenterConversation(req.user.id, req.params.id);
   ok(res, { conversationId: conversation._id });
 });
 

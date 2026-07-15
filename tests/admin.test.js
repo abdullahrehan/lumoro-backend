@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../src/app.js';
 import { User } from '../src/models/user.model.js';
+import { Conversation } from '../src/models/conversation.model.js';
 import { TeacherProfile } from '../src/models/teacher-profile.model.js';
 import { signAuthToken } from '../src/services/token.service.js';
 
@@ -125,5 +126,21 @@ describe('Admin onboarding decisions', () => {
 
     const updated = await TeacherProfile.findById(profile._id);
     expect(updated.verification.rejectedReason).toBe('Documents could not be verified');
+  });
+});
+
+describe('Admin user messaging', () => {
+  test('admin can open a help center conversation with a user', async () => {
+    const { cookie } = await createUser({ email: 'admin-message@example.com', role: 'admin' });
+    const { user: student } = await createUser({ email: 'student-message@example.com', role: 'student' });
+
+    const res = await request(app).post(`/api/v1/admin/users/${student._id}/conversation`).set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.conversationId).toEqual(expect.any(String));
+
+    const conversation = await Conversation.findById(res.body.data.conversationId);
+    expect(conversation.kind).toBe('help_center');
+    expect(conversation.participants.map((id) => id.toString())).toContain(student._id.toString());
   });
 });
