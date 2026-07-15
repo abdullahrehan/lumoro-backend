@@ -18,7 +18,7 @@ export const env = {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
-  apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:5000',
+  apiBaseUrl: process.env.API_BASE_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5000',
   clientBaseUrl: process.env.CLIENT_BASE_URL || 'http://localhost:3000',
   mongodbUri: process.env.NODE_ENV === 'test'
     ? (process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/lumoro_test')
