@@ -3,7 +3,7 @@ import { asyncHandler } from '../utils/async-handler.js';
 import { ok, created } from '../utils/api-response.js';
 import { AppError } from '../errors/app-error.js';
 import { User } from '../models/user.model.js';
-import { signAuthToken } from '../services/token.service.js';
+import { signAuthToken, signOAuthTransferToken, verifyOAuthTransferToken } from '../services/token.service.js';
 import {
   registerUser,
   authenticateUser,
@@ -25,6 +25,13 @@ function issueSession(res, user) {
   const token = signAuthToken(user);
   res.cookie(env.cookieName, token, COOKIE_OPTIONS);
   return token;
+}
+
+function destinationForUser(user) {
+  if (user.role === 'admin') return '/admin';
+  if (user.roleSelected && user.onboardingComplete) return '/dashboard';
+  if (user.roleSelected) return `/onboarding/${user.role}`;
+  return '/onboarding/role';
 }
 
 export const register = asyncHandler(async (req, res) => {
@@ -82,12 +89,36 @@ export const googleStatus = asyncHandler(async (req, res) => {
 export const googleCallback = asyncHandler(async (req, res) => {
   // req.user set by passport
   const user = req.user;
-  issueSession(res, user);
+  const transferToken = signOAuthTransferToken(user);
+  const callbackUrl = new URL('/auth/oauth/callback', env.clientBaseUrl);
+  callbackUrl.searchParams.set('token', transferToken);
 
-  let destination = '/onboarding/role';
-  if (user.role === 'admin') destination = '/admin';
-  else if (user.roleSelected && user.onboardingComplete) destination = '/dashboard';
-  else if (user.roleSelected) destination = `/onboarding/${user.role}`;
+  res.redirect(callbackUrl.toString());
+});
 
-  res.redirect(`${env.clientBaseUrl}${destination}`);
+export const exchangeOAuthToken = asyncHandler(async (req, res) => {
+  const transferToken = req.body?.token;
+  if (!transferToken) throw AppError.badRequest('Missing OAuth token');
+
+  let payload;
+  try {
+    payload = verifyOAuthTransferToken(transferToken);
+  } catch {
+    throw AppError.unauthorized('OAuth session expired, please sign in again');
+  }
+
+  const user = await User.findById(payload.sub);
+  if (!user) throw AppError.unauthorized('OAuth session expired, please sign in again');
+  if (user.isHeld) {
+    throw AppError.forbidden(
+      user.heldReason ? `Your account is on hold: ${user.heldReason}` : 'Your account is on hold. Please contact support.'
+    );
+  }
+
+  ok(res, {
+    token: signAuthToken(user),
+    cookieName: env.cookieName,
+    destination: destinationForUser(user),
+    user: user.toSafeJSON(),
+  });
 });

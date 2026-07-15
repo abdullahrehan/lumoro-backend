@@ -26,6 +26,12 @@ app.use(passport.initialize());
 if (env.nodeEnv !== 'test') app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'));
 
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+app.use('/uploads', (req, res) => {
+  res
+    .status(404)
+    .type('text/plain')
+    .send('Uploaded file not found. If this is production, make sure Cloudinary is configured and re-upload the file.');
+});
 app.use('/assets', express.static(path.resolve(process.cwd(), 'assets')));
 
 app.use('/api/v1', router);

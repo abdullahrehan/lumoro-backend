@@ -3,6 +3,7 @@ import path from 'node:path';
 import { v2 as cloudinary } from 'cloudinary';
 import { nanoid } from 'nanoid';
 import { env } from '../config/env.js';
+import { AppError } from '../errors/app-error.js';
 
 if (env.cloudinary.enabled) {
   cloudinary.config({
@@ -33,6 +34,13 @@ export async function uploadFile(file, folder) {
   if (env.cloudinary.enabled) {
     const result = await uploadToCloudinary(file.buffer, folder);
     return { url: result.secure_url, provider: 'cloudinary', publicId: result.public_id };
+  }
+
+  if (env.nodeEnv === 'production') {
+    throw new AppError(
+      'File uploads are not configured. Please set Cloudinary environment variables before uploading files.',
+      503
+    );
   }
 
   fs.mkdirSync(devUploadsDir, { recursive: true });

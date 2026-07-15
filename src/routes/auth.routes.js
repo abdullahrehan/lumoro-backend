@@ -24,6 +24,7 @@ import {
   selectRoleHandler,
   googleStatus,
   googleCallback,
+  exchangeOAuthToken,
 } from '../controllers/auth.controller.js';
 
 const router = Router();
@@ -37,6 +38,7 @@ router.post('/reset-password', validateBody(resetPasswordSchema), resetPasswordH
 router.post('/verify-email', validateBody(verifyEmailSchema), verifyEmailHandler);
 router.post('/resend-verification', validateBody(resendVerificationSchema), resendVerificationHandler);
 router.post('/select-role', requireAuth, validateBody(selectRoleSchema), selectRoleHandler);
+router.post('/oauth/exchange', exchangeOAuthToken);
 
 router.get('/google/status', googleStatus);
 

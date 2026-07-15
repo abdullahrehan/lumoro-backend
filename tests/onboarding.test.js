@@ -17,6 +17,12 @@ const documentsPayload = {
 };
 
 describe('Teacher onboarding documents', () => {
+  test('missing uploaded files return a file-specific 404', async () => {
+    const res = await request(app).get('/uploads/missing.pdf');
+    expect(res.status).toBe(404);
+    expect(res.text).toContain('Uploaded file not found');
+  });
+
   test('submitting documents marks them as submitted and locks the stage', async () => {
     const agent = request.agent(app);
     await registerTeacher(agent);
